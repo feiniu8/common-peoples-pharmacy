@@ -7,16 +7,17 @@
 >
 > **本项目不含、也不需要任何 hook / Xposed / Magisk / LSPatch 模块，不修改、不注入
 > 米家 App。** 设备能否被接受，只取决于设备端协议是否正确；用户路径上只有
-> **官方原版 App**。仓库内已含可编译烧录的 ESP32 工程
-> （[`esp32/multi_dev`](esp32/multi_dev)，三条命令烧完），无需任何模块。
+> **官方原版 App**。仓库内开源的两个 ESP32 工程（见[设备清单](#设备清单)）
+> 均可直接编译烧录，无需任何模块。
 
-米家（MIoT）BLE Spec v2 设备端 SDK —— 从实测互通验证的 S400 体脂秤模拟固件中抽象而来。
+米家（MIoT）BLE Spec v2 设备端 SDK —— 纯 C11 协议核心 + NimBLE/mbedTLS 移植层，
+配套两个从真机逆向验证、可直接烧录的 ESP32-S3 工程。
 
 核心价值：**所有协议格式均通过米家 App 反汇编（com.miot.spec 包 ud5/gyb/kt4 解析器）+ 空中抓包互证实测验证**，包括多个公开资料从未记载、决定 App 能否解析帧的关键格式细节（见 [docs/protocol.md](docs/protocol.md) §4.2）。
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  你的产品逻辑（体重计 / 温湿度计 / 灯 / 任意 MIoT 设备）      │
+│  你的产品逻辑（本项目：温湿度计 3 Pro / 一板三用补光灯）      │
 ├──────────────────────────────────────────────────────────┤
 │  miot_profiles 已验证设备档案（见下方设备清单的 2 个工程）      │
 │  miot_beacon   MiBeacon v5 加密广播帧（不建连接的传感器）      │
@@ -31,7 +32,7 @@
 ├──────────────────────────────────────────────────────────┤
 │  miot_port  移植层接口（notify / 时间 / RNG / 日志）           │
 ├──────────────────────────────────────────────────────────┤
-│  你的平台：ESP32+NimBLE / Zephyr / Linux BlueZ / …            │
+│  平台：ESP32-S3 + NimBLE + mbedTLS（本仓库工程所用）           │
 └──────────────────────────────────────────────────────────┘
 ```
 
@@ -49,10 +50,12 @@
 include/miot_ble/   SDK 公共头（auth / device / spec / props / ag2 / crypto / beacon / profiles / port）
 src/                对应实现（纯 C11，无 OS 依赖）
 port/esp32/         ESP32 + NimBLE + mbedTLS 移植参考
-examples/           每台设备一个可运行演示（host 编译，打印帧/解析结果）
+esp32/t3pro_adv/    工程①：温湿度计 3 Pro（广播型）
+esp32/actuator_adv/ 工程②：一板三用补光灯（spec 直连型）
+examples/           协议演示（host 编译，打印帧/解析结果）
 test/               黄金样本单测（样本即真机抓包）
 tools/              build_all.sh（全量编译门禁）/ read_serial.py / serial_tap.py
-docs/               protocol.md（协议）/ testing.md（逐设备实机验收 + 踩坑）
+docs/               protocol.md（协议）/ testing.md（实机验收 + 踩坑）
 docs/mesh-ref/      BLE Mesh 参考资料 + provisioning/（配网协议逆向笔记 7 篇）
 tools/mesh/         mesh 侧工具：多帧重组熵分析 / btsnoop 解析 / 私钥派生验证
 ```
@@ -66,47 +69,48 @@ cmake -B build && cmake --build build && ctest --test-dir build
 ./build/example-thermometer    # 打印一帧 properties_changed
 ```
 
-### 想烧到板子上（自带工程，三条命令）
+### 烧到板子上（两个工程二选一）
 
-仓库里已经有一个**可直接编译烧录**的 ESP-IDF 工程：[`esp32/multi_dev`](esp32/multi_dev)，
-内置 12 台设备的档案（默认启动体脂秤 S400），`sdkconfig.defaults` 已把目标芯片、
-NimBLE、mbedTLS、栈大小等全部预设好，克隆下来直接 build 就行，不需要改配置。
-
-装好 ESP-IDF **v6.0**（`idf.py --version` 能出版本号），然后：
+两个工程都基于 **ESP32-S3（16MB Flash）**，`sdkconfig.defaults` 已把目标芯片、
+NimBLE 栈（8192）、mbedTLS 等全部预设好。装好 ESP-IDF **v6.0**（`idf.py --version` 能出版本号）后：
 
 ```bash
-cd miot-ble-sdk/esp32/multi_dev
-idf.py build                            # 首次约 3~5 分钟
-idf.py -p COM5 flash monitor            # Windows 写 COM5，macOS/Linux 写 /dev/tty.usbmodem*
+# 工程① 温湿度计 3 Pro（广播型，MiBeacon）
+cd miot-ble-sdk/esp32/t3pro_adv
+idf.py set-target esp32s3
+idf.py build
+idf.py -p COMx flash monitor          # Windows 写 COMx，macOS/Linux 写 /dev/tty.usbmodem*
+
+# 工程② 一板三用补光灯（spec 直连型）
+cd miot-ble-sdk/esp32/actuator_adv
+idf.py set-target esp32s3
+idf.py build
+idf.py -p COMx flash monitor
 ```
 
-就这三条。烧完串口会每 5 秒打印一次运行状态，接下来在官方米家里「添加设备」：
+> **工程①首次烧录需整片擦除**：`idf.py -p COMx erase-flash`；工程②及两者后续重刷
+> 只用 `idf.py flash`，**不要 erase-flash**，否则绑定身份丢失要重新添加设备。
+
+`monitor` 里应该看到（以工程①为例）：
 
 ```
-I (405) MIOT: host synced, 米家体脂秤 S400  PID=0x30D9  MAC 10:00:3B:CE:42:03  bound=0
+I (456) T3PRO: host synced, MAC xx:xx:xx:xx:xx:xx  bound=0     ← 全新待绑定
+I (909) T3PRO: ECDH prepare 390ms
 ```
 
 `bound=0` → 设备处于未绑定广播状态，App 能扫到；绑定成功后变 `bound=1`，
-App 建立会话后 `login=1`。三态的含义见 [docs/troubleshooting.md](docs/troubleshooting.md)。
+App 建立会话后打印 `session established`。三态的含义见 [docs/troubleshooting.md](docs/troubleshooting.md)。
 
-**换一台设备**：串口发 `dev` 看 12 个序号，`dev 1` 切到温湿度计2，设备会擦身份自动重启。
-**板载 BOOT 键**：短按 = 触发一次称重（等价于真机上「人踩上去」）；长按 5 秒 = 清 NVS 恢复出厂。
-
-**只想要一台设备的最小工程？** 不用动 multi_dev —— 见下方 [设备清单](#设备清单) 的「工程」列，
-本仓库开源的两个工程各自独立（`app_main.c` + `gatt_miot.c`，不含 Mesh 栈，`idf.py erase-flash flash monitor` 直接烧）。
-两者骨架同构（`t3pro_adv` 是广播型、`actuator_adv` 是 spec 直连型），
-换型号只改三处：**PID、spec 属性表、广播对象号**。
-
-人类一页纸版本：[QUICKSTART.md](QUICKSTART.md)；让 AI 代劳的版本：[AGENTS.md](AGENTS.md)。
+**板载 BOOT 键**（IO0）：工程①短按 = 开按键唤醒窗口（等价真机按键，用于添加设备）；
+工程②短按 = 切电机；两者长按 5 秒 = 清 NVS 恢复出厂。
 
 绑定 + 会话建立时，串口按这个顺序打印（每一行都对应一个协议阶段，缺哪行就卡在哪）：
 
 ```
-ECDH keypair ready                       ← 开机预生成 P-256 密钥
-REGISTER COMPLETE (result 0x11 on 0x0010) ← App 下发的绑定请求已被接受
-REGISTER: did stored (utc=...)            ← 身份写入 NVS，重启也不丢
-*** STD REGISTER: bind result OK (bound=1) ***
-*** STD LOGIN COMPLETE (0x21 on 0x0010) *** ← 会话密钥就绪，spec 通道打通
+ECDH keypair ready                              ← 开机预生成 P-256 密钥
+wr 0010 #1 len=4 cmd=A2                          ← App 发起注册
+REGISTER: did stored (utc=...) bound=1           ← 云端下发 did，绑定成功
+*** STD LOGIN COMPLETE (0x21 on 0x0010) ***       ← 会话密钥就绪，spec 通道打通
 *** session established: spec channel ready ***
 ```
 
@@ -115,43 +119,39 @@ REGISTER: did stored (utc=...)            ← 身份写入 NVS，重启也不丢
 
 ### 最小设备代码
 
+SDK 的用法与具体设备无关：初始化认证层 → 注册属性表 → GATT 写回调转发 → 主循环 `poll`。
+两个工程都是这个骨架，完整可运行代码见各自的 `main/app_main.c`。核心几行：
+
 ```c
-#include "miot_ble/miot_profiles.h"
+#include "miot_ble/miot_auth.h"
+#include "miot_ble/miot_device.h"
 
-static int notify_0010(void *u, const uint8_t *d, size_t n) { return ble_notify(0x0010, d, n); }
-static int notify_0019(void *u, const uint8_t *d, size_t n) { return ble_notify(0x0019, d, n); }
-static int spec_notify (void *u, const uint8_t *d, size_t n) { return ble_notify(0x001A, d, n); }
+/* 认证层（0x0010 + 0x0019） */
+static miot_auth_t auth;
+miot_auth_prepare(&auth);                   // 开机预生成 ECDH（约 390ms）
 
-void app_main(void) {
-    miot_crypto_set_ops(&my_crypto_ops);        // 5 个加密原语，参考 port/esp32
+/* 设备层（0x001A）：注册属性表后 spec 自动处理 get/set */
+static miot_device_t dev;
+miot_device_init(&dev, &port);
+miot_device_attach(&dev, props, prop_count, NULL, NULL, NULL);
 
-    /* 认证层（0x0010 + 0x0019） */
-    static miot_auth_t auth;
-    profiles_wire_auth(&auth, NULL, notify_0010, notify_0019, NULL);
-    miot_auth_prepare(&auth);                   // 开机预生成 ECDH（要 ~390ms）
+/* GATT 写回调转发 */
+void on_0010_write(const uint8_t *d, size_t n) { miot_auth_on_0010(&auth, d, n); }
+void on_0019_write(const uint8_t *d, size_t n) { miot_auth_on_0019(&auth, d, n); }
+void on_001A_write(const uint8_t *d, size_t n) { miot_device_on_rx(&dev, d, n); }
 
-    /* 设备层（0x001A）：注册档案后 spec 全自动 */
-    static miot_device_t dev;
-    miot_prop_t *tbl; size_t cnt;
-    scale_s400_init(&dev, &port, &tbl, &cnt);
+/* 主循环 50~100ms 一次 */
+miot_auth_poll(&auth, now_ms());
+if (miot_auth_is_logged_in(&auth))
+    miot_device_set_session_keys(&dev, miot_auth_session_keys(&auth));
 
-    /* GATT 写回调转发 */
-    void on_0010_write(d, n) { miot_auth_on_0010(&auth, d, n); }
-    void on_0019_write(d, n) { miot_auth_on_0019(&auth, d, n); }
-    void on_001A_write(d, n) { miot_device_on_rx(&dev, d, n); }
-    void on_ble_disconnect(void) { miot_auth_on_disconnect(&auth); }
-
-    /* 主循环 50~100ms 一次（LOGIN devConfirm 重发） */
-    miot_auth_poll(&auth, now_ms());
-
-    /* LOGIN 成功后接通 spec 会话密钥 */
-    if (miot_auth_is_logged_in(&auth))
-        miot_device_set_session_keys(&dev, miot_auth_session_keys(&auth));
-
-    /* 测量完成 → 一行代码上报（App 实测解析通过） */
-    scale_s400_report(&dev, 64500 /*0.01kg*/, 500 /*0.1Ω*/, unix_ts());
-}
+/* 属性变化 → 一行代码主动上报（App 实测解析通过） */
+miot_spec_value_t v = { .siid = 5, .piid = 1003, .type = MIOT_TYPE_U8, .val.u8 = humidity };
+miot_device_send_props_changed(&dev, &v, 1);
 ```
+
+人类一页纸版本：[QUICKSTART.md](QUICKSTART.md)；让 AI 代劳的版本：[AGENTS.md](AGENTS.md)，
+两个工程的 README 里还各有一章「写给 AI 的话」。
 
 ## 设备清单
 
@@ -190,7 +190,7 @@ void app_main(void) {
 | **MAC 必须派生** | 直接烧物理 MAC，米家去重后扫不到（像是「设备已被添加」） | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
 | **对象号按代际换** | 用错对象号＝能绑、数据恒为 `--`。3 mini 是 `0x4C01/0x4C02`，3 Pro 换成 `0x5C01/0x5C02` | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
 | **广播帧带 MAC 会超长** | 帧头+MIC+对象超 BLE 的 23B service data 上限，`ble_gap_adv_set_fields` 返回 `rc=4`，设备扫不到 | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
-| **登录通道污染** | 登录帧与 spec 帧走混 0x0019/0x001A，F0 版本交换帧发错通道 → App 1s 断开 | [`actuator_adv` README](esp32/actuator_adv/README.md) §8 |
+| **登录通道污染** | 登录帧与 spec 帧混用 0x0019/0x001A，F0 版本交换帧发错通道 → App 1s 断开 | [`actuator_adv` README](esp32/actuator_adv/README.md) §8 |
 | **NimBLE 栈要 8192** | F0 帧在 host 任务栈开 ~1.7KB，默认 4096B 直接 stack protection fault，表现为「连接失败」 | [`actuator_adv` README](esp32/actuator_adv/README.md) §8 |
 
 另：**验证时先关掉 App 设备页**——页面打开会占住 BLE 连接，网关收不到广播，会误判「设备不上报」。
@@ -199,16 +199,15 @@ void app_main(void) {
 
 | 项 | 结论 | 原因 |
 |----|------|------|
-| S400 抱婴称重 | ❌ 未适配 | 固件未实现婴儿称重语义（低量程/去皮与对应事件字段），本轮不做 |
-| S400 平衡测试 | ❌ 未适配 | 未实现站姿/重心偏移数据 |
-| 驱蚊器定时任务 | ❌ 未适配 | 固件对 `0x0003 TIMER_ID` / `0x0004 TIMER_CONTENT` 只记录不落表，`0x0006 TIMER_INDEXS` 恒返回 11×`0xFF`（空槽）；且设备无 RTC，`0x0005 LINUX_STAMP` 未用于走时 |
-| **legacy PSK 绑定**（驱蚊器 / 夜灯重绑 / 部分老型号） | ⚠️ 已实现·未实测 | 与标准认证**同构**（同一 ECDH P-256，换 `smartcfg-*` HKDF 标签，多一帧 `0x04 dev_sign`）。代码在 `miot_auth`（`MIOT_AUTH_MODE_PSK`，默认 `AUTO` 由启动帧自动判定），`test/test_psk.c` 覆盖状态流转。**缺的是真机验证**，共三个未知：① App 扫描阶段认哪种广播形态（已做候选表轮播探测，[psk-auth.md](docs/psk-auth.md) §6.1）② `dev_sign` 签什么 ③ 云端 `ble_psk_*` 是否仍开放 → 实测结果请用 [PSK 实测 issue 模板](.github/ISSUE_TEMPLATE/psk-field-test.yml)，串口日志必填 |
+| **legacy PSK 绑定**（部分老型号） | ⚠️ 已实现·未实测 | 与标准认证**同构**（同一 ECDH P-256，换 `smartcfg-*` HKDF 标签，多一帧 `0x04 dev_sign`）。代码在 `miot_auth`（`MIOT_AUTH_MODE_PSK`，默认 `AUTO` 由启动帧自动判定），`test/test_psk.c` 覆盖状态流转。**缺的是真机验证** → 实测结果请用 [PSK 实测 issue 模板](.github/ISSUE_TEMPLATE/psk-field-test.yml)，串口日志必填 |
 | 「手机网络异常」/ `设备绑定账号失败 (104,did=…)` | ⚠️ 见 FAQ | 云端查不到该 did 的产品档案（自造 did、PID 不符、或 92B 帧未解出）。**与网络无关**，见 [docs/troubleshooting.md](docs/troubleshooting.md) Q1 |
 | 门锁 / security-chip 类 | ❌ 硬墙 | 云端强制 X.509 芯片证书链（`securityChip=1`），无法借壳 |
 | **BLE Mesh 形态**（要云端下发 / 远程控制） | ❌ 硬墙·另开一路 | mesh 配网要求设备用**私钥**签 `pkg4`，服务器验签；私钥产线随机烧录、空口不泄露、派生假设已证伪。协议细节与实测边界见 [docs/mesh-ref/provisioning/](docs/mesh-ref/provisioning/)，要做 mesh 产品只能走官方模组（自带合法证书） |
 | 「未连接蓝牙网关」提示 | ⚠️ 环境侧 | 网关/云端设备缓存问题，插拔网关 + 重启 App 可解；固件侧无拒连记录（多台复现） |
-| 3 Pro「未连接手机」/ 手机连不上 | ℹ️ 正常设计 | 真机 3 Pro 是**按键连接模式**：平时不发可连接广播，只有按键后才置 `solicited=1` 开 120s 唤醒窗口。App 平时显示「未连接手机」是常态，数据走广播→网关，**不依赖手机连接**；`esp32/multi_dev` 用 BOOT 键等价模拟按键 |
-| App 打开设备页即重启（`MEPC=0`） | ✅ 已修 | `MIOT_SPEC_MAX_ARGS=6` 装不下 3 Pro 一次 GET 的 8 个属性，越界写覆盖返回地址。现为 12，且解析层强制钳制 `argc`。详见提交 `fix(spec): App 读属性即重启` |
+| 3 Pro「未连接手机」/ 手机连不上 | ℹ️ 正常设计 | 真机 3 Pro 是**按键连接模式**：平时不发可连接广播，只有按键后才置 `solicited=1` 开 120s 唤醒窗口。App 平时显示「未连接手机」是常态，数据走广播→网关，**不依赖手机连接**；`t3pro_adv` 用 BOOT 键等价模拟按键 |
+| App 打开设备页即重启（`MEPC=0`） | ✅ 已修 | `MIOT_SPEC_MAX_ARGS=6` 装不下 3 Pro 一次 GET 的 8 个属性，越界写覆盖返回地址。现为 12，且解析层强制钳制 `argc` |
+| 补光灯页面控件不全 | ℹ️ UI 模板限制 | 品类页面固定渲染，RW 属性不一定都有控件；7.1 `on` 并入亮度滑块，场景按钮借作 4 态开关。详见 [`actuator_adv` README](esp32/actuator_adv/README.md) |
+| 补光灯读数不实时刷新 | ℹ️ 产品设计 | App 只在打开/下拉页面时 GET 并渲染，Notify 推送只 ACK。详见 [`actuator_adv` README](esp32/actuator_adv/README.md) |
 
 ## 接口一览
 
@@ -226,23 +225,25 @@ void app_main(void) {
 
 ## 已验证的运行环境
 
-- ESP32-C3 + NimBLE + mbedTLS（S400 体脂秤模拟器，与米家 Android App 8.x 全流程互通：
-  扫描添加 → 绑定（REGISTER）→ 设备初始化 → 登录（LOGIN）→ 用户资料推送 →
-  spec 读写 → 事件上报 → App 端解析成功并广播到插件）
+- **ESP32-S3 + NimBLE + mbedTLS**（本仓库两个工程所用，米家 Android App 全流程互通：
+  扫描添加 → 绑定（REGISTER）→ 设备初始化 → 登录（LOGIN）→ spec 读写 / 广播上报 → App 端解析成功）
+- host 单元测试：CMake + CTest（黄金样本即真机抓包）
 
 ## 文档
 
+- [esp32/t3pro_adv/README.md](esp32/t3pro_adv/README.md) —— 工程①温湿度计 3 Pro：接线、槽位映射、验收、**写给 AI 的话**
+- [esp32/actuator_adv/README.md](esp32/actuator_adv/README.md) —— 工程②一板三用补光灯：硬件控制映射、踩坑、**写给 AI 的话**
 - [AGENTS.md](AGENTS.md) —— **给 AI 的执行手册**：装环境 → 建工程 → 编译烧录 → 验收
 - [QUICKSTART.md](QUICKSTART.md) —— 人类一页纸
 - [docs/troubleshooting.md](docs/troubleshooting.md) —— 排障决策树（104 / 扫不到 / 连不上 / 无数据）
 - [docs/clean-app-matrix.md](docs/clean-app-matrix.md) —— 官方原版 App 可绑定矩阵（标准认证 vs PSK）
 - [docs/psk-auth.md](docs/psk-auth.md) —— legacy PSK（帧格式 / 已实现的状态机 / 实测开关）
-- [docs/protocol.md](docs/protocol.md) —— 协议文档（认证流程 / ag2 / spec v2 帧格式 / S400 数据面）
-- [docs/testing.md](docs/testing.md) —— 逐设备实机验证清单（§20 是全量构建回归门禁）
+- [docs/protocol.md](docs/protocol.md) —— 协议文档（认证流程 / ag2 / spec v2 帧格式）
+- [docs/testing.md](docs/testing.md) —— 实机验证清单与踩坑汇总
 - [docs/mesh-ref/](docs/mesh-ref/) —— **BLE Mesh 资料集**：官方接入文档、协议要点汇总、网关侧解析脚本
-- [docs/mesh-ref/provisioning/](docs/mesh-ref/provisioning/) —— **BLE Mesh 配网协议逆向笔记**（7 篇）：完整时序、通道与指令、错误码、实测边界（20s 链路寿命）、安全设计分析、中继工程实践
+- [docs/mesh-ref/provisioning/](docs/mesh-ref/provisioning/) —— **BLE Mesh 配网协议逆向笔记**（7 篇）
 - [tools/mesh/](tools/mesh/) —— mesh 工具：多帧重组 + 熵值分析、btsnoop 解析、私钥派生假设验证
-- [tools/build_all.sh](tools/build_all.sh) —— **改完 SDK 先跑这个**：一轮编译 `esp32/` 下全部 25 个工程，末尾打 `PASS (25)` / `FAIL` 汇总，专治「改了共享函数签名、某个工程静默编译不过」
+- [tools/build_all.sh](tools/build_all.sh) —— 一轮编译 `esp32/` 下全部工程的构建门禁，专治「改了共享函数签名、某个工程静默编译不过」
 - [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/) —— 实测记录模板（PSK / 标准认证），串口日志必填
 - [test/test_spec.c](test/test_spec.c) —— 黄金样本即实测帧
 - [test/test_psk.c](test/test_psk.c) —— PSK 状态机单测（帧序列 / 模式分流 / KDF 标签）
