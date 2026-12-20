@@ -18,7 +18,7 @@
 ┌──────────────────────────────────────────────────────────┐
 │  你的产品逻辑（体重计 / 温湿度计 / 灯 / 任意 MIoT 设备）      │
 ├──────────────────────────────────────────────────────────┤
-│  miot_profiles 已验证设备档案（29 台设备，见下方设备清单）     │
+│  miot_profiles 已验证设备档案（见下方设备清单的 2 个工程）      │
 │  miot_beacon   MiBeacon v5 加密广播帧（不建连接的传感器）      │
 ├──────────────────────────────────────────────────────────┤
 │  miot_device   组合层：加密通道+分派+属性表+主动上报           │
@@ -93,8 +93,8 @@ App 建立会话后 `login=1`。三态的含义见 [docs/troubleshooting.md](doc
 **板载 BOOT 键**：短按 = 触发一次称重（等价于真机上「人踩上去」）；长按 5 秒 = 清 NVS 恢复出厂。
 
 **只想要一台设备的最小工程？** 不用动 multi_dev —— 见下方 [设备清单](#设备清单) 的「工程」列，
-每台设备都有独立工程（`app_main.c` + `gatt_miot.c`，不含 Mesh 栈，`idf.py erase-flash flash monitor` 直接烧）。
-骨架同构（`thermo_gatt` 注释最全、最适合当模板；`door_adv` / `motion_adv` 是最小的小白版），
+本仓库开源的两个工程各自独立（`app_main.c` + `gatt_miot.c`，不含 Mesh 栈，`idf.py erase-flash flash monitor` 直接烧）。
+两者骨架同构（`t3pro_adv` 是广播型、`actuator_adv` 是 spec 直连型），
 换型号只改三处：**PID、spec 属性表、广播对象号**。
 
 人类一页纸版本：[QUICKSTART.md](QUICKSTART.md)；让 AI 代劳的版本：[AGENTS.md](AGENTS.md)。
@@ -155,79 +155,45 @@ void app_main(void) {
 
 ## 设备清单
 
-> **范围说明**：下表 29 台全部是 **BLE GATT 直连**形态——手机 ↔ 设备建立连接后直连通信，
-> 设备在米家 App 里可见、可绑定、可读写属性，但**不支持云端下发**（手机不在附近就控制不了）。
+> **范围说明**：本仓库开源两个可直接编译烧录的 ESP32 工程，覆盖两种 BLE 形态——
+> **温湿度计 3 Pro** 走 MiBeacon 加密广播（网关解密上云），**一板三用补光灯**走手机 GATT 直连。
+> 两者都在米家 Android App 上做过实机验证（扫描添加 → 绑定 → 数据互通），
+> 但都**不支持云端下发**（手机不在附近就控制不了）。
 > 需要「网关转发 / 小爱语音 / 远程控制」的是 **BLE Mesh** 形态，那是另一套配网与身份校验，
 > 本 SDK 不覆盖，协议分析与实测边界见 [docs/mesh-ref/provisioning/](docs/mesh-ref/provisioning/)。
 > 两者的完整对比见 [docs/mesh-ref/README.md](docs/mesh-ref/README.md)。
 
-29 台设备，全部在米家 Android App 上做过实机验证（扫描添加 → 绑定 → 数据互通），仅 24 号（LED 灯泡）未通过、保留作协议研究记录：
+2 个工程，均在米家 Android App 上做过实机验证（扫描添加 → 绑定 → 数据互通）：
 
-- ✅ 实测通过　⚠️ 能用但带已知问题　❌ 未打通（保留作协议研究记录）
+- ✅ 实测通过
 - 能否用**官方原版 App（无模块、未 root）**添加，逐条对照 → [docs/clean-app-matrix.md](docs/clean-app-matrix.md)
 - 逐设备回归步骤与踩坑 → [docs/testing.md](docs/testing.md)
 
 | # | 设备 | 型号 / spec | PID | 通道 | 状态 | 工程 |
 |---|------|-------------|-----|------|------|------|
-| 1 | 米家体脂秤 S400 | MJTZC01YM<br>`yunmai.scales.ms103` | `0x30D9` | spec | ✅ 实时页 + 身体成分报告 + 云端历史 | [`scale_adv`](esp32/scale_adv) · [`scale_s400`](examples/scale_s400) |
-| 2 | 蓝牙温湿度计 2 | LYWSD03MMC<br>`cgllc-cgdk3` | `0x055B` | spec + 广播 | ✅ 2026-11-07 纯净 App 实测，页面实时读数 | [`thermo_gatt`](esp32/thermo_gatt) · [`thermometer`](examples/thermometer) |
-| 3 | 夜灯 2 | MUE4094RT | `0x03DD` | 标准首绑 + NUS 控制 | ⚠️ 可用，3 个已知问题见下 | [`nightl2_adv`](esp32/nightl2_adv) · [`night_light`](examples/night_light) |
-| 4 | 驱蚊器 智能版 | WX08ZM | `0x040A` | legacy PSK | ⚠️ 编译通过，绑定未实测 | [`wx08zm_gatt`](esp32/wx08zm_gatt) · [`repeller`](examples/repeller) |
-| 5 | 米家无线开关（双键） | XMWXKG01YL<br>`yeelink.remote.contrl` | `0x1949` | 事件 | ✅ 绑定 + 单击/双击上云 | [`btn2_adv`](esp32/btn2_adv) · [`button_event`](examples/button_event) |
-| 6 | 小米无线开关（单键） | XMWXKG01CM | `0x2387` | 事件 | ⚠️ 绑定 + 事件可用，待纯净复核 | [`btn1_adv`](esp32/btn1_adv) · [`button`](examples/button) |
-| 7 | V5 无线八键开关 | `giot.remote.v58kwm` | `0x3F3A` | 事件（盲网关） | ✅ 单击/双击/长按全上云 | [`v5kwm_adv`](esp32/v5kwm_adv) |
-| 8 | 甲醛检测仪 | JQJCY01YM | `0x02DF` | 广播 | ✅ 2026-11-14 添加一次过，重启仍绑定 | [`hcho_adv`](esp32/hcho_adv) · [`sensor_hcho`](examples/sensor_hcho) |
-| 9 | 门窗传感器 2 | MCCGQ02HL | `0x098B` | 广播 | ✅ 开/关门事件上云 | [`door_adv`](esp32/door_adv) · [`sensor_door`](examples/sensor_door) |
-| 10 | 门窗传感器 3 | `xiaomi.magnet.03` | `0x8C05` | 广播 | ✅ 2026-11-17 绑定 + 开合/电量上云<br>对象号按公式算（`0x480C`），电量是枚举非百分比 | [`door3_adv`](esp32/door3_adv) |
-| 11 | 人体传感器 2 | RTCGQ02LM | `0x0A8D` | 广播 | ✅ 有人/无人 + 光照上云 | [`motion_adv`](esp32/motion_adv) · [`sensor_motion`](examples/sensor_motion) |
-| 12 | 人体传感器 2S | XMPIRO25XS<br>`xiaomi.motion.pir1` | `0x3531` | 广播 + 确认配对 | ✅ 移动/光照上云<br>绑定需保持「请求配对」广播，否则 `-28` | [`pir2s_adv`](esp32/pir2s_adv) |
-| 13 | 人体存在传感器 | XMOSB01XS<br>`xiaomi.sensor_occupy.03` | `0x4683` | 广播 | ✅ 存在状态/光照上云 | [`occ_adv`](esp32/occ_adv) |
-| 14 | 水浸传感器 | SJWS01LM | `0x0863` | 广播 | ✅ 漏水事件上云 | [`leak_adv`](esp32/leak_adv) · [`sensor_leak`](examples/sensor_leak) |
-| 15 | 温湿度计 3 mini | MJWSD06MMC | `0x55B5` | 广播 | ✅ 温/湿/电量轮播<br>国区 PID；海外 `0x5BEA` 国区扫不到 | [`thermo_t3m`](examples/thermo_t3m) · `multi_dev` 档案 `T3M` |
-| 16 | 温湿度计 3 Pro | MJWSD07MMC | `0x9AB9` | 广播（按键唤醒） | ✅ 温/湿/CO₂ 三数同出，小爱可查 | [`t3pro_adv`](esp32/t3pro_adv) |
-| 17 | 燃气传感器 | `mirsz.sensor_gas.ga500` | `0x392D` | 广播 | ✅ 浓度上云 + 场景页自动出「燃气超标」 | [`gas_adv`](esp32/gas_adv) |
-| 18 | 烟雾传感器 | `mirsz.sensor_smoke.s500` | `0x392E` | 广播 | ✅ 火警上云 | [`smoke_adv`](esp32/smoke_adv) |
-| 19 | 无线智能宠物饮水机 | `xiaomi.pet_waterer.002` | `0x399A` | 广播 | ✅ 缺水/滤芯/电量三属性双向<br>三对象同帧超 26B，必须逐帧轮播 | [`petwater_adv`](esp32/petwater_adv) |
-| 20 | 夜灯 2 蓝牙版 | `yeelink.light.nl1` | `0x07F6` | 广播 | ✅ 无人时长双向（标准 spec，非私有） | [`nl1_adv`](esp32/nl1_adv) |
-| 21 | 领普压力有无传感器 | `linp.senpres.ps1bb` | `0x3F4C` | 广播 | ✅ 有无压力 + 电量双向 | [`senpres_adv`](esp32/senpres_adv) |
-| 22 | 花花草草监测仪 | `hhcc.plantmonitor.v1` | `0x0098` | 广播 | ✅ 土壤湿度/肥力/光照/气温四槽<br>土壤湿度用 `0x1008`，别用 `0x1006` | [`plant_adv`](esp32/plant_adv) |
-| 23 | 空气检测仪（树色） | `shuse.airm.ss006` | `0x6651` | 广播 | ✅ 温/湿/AQI/CO₂/HCHO/TVOC 六属性双向<br>HCHO·TVOC 官方 range [0,2]，超范围打坏读口 | [`airm_adv`](esp32/airm_adv) |
-| 24 | LED 灯泡（蓝牙 Mesh 版） | MJDP003 | `0x06EB`（推断） | Mesh spec | ❌ `-27`，拒绝点在 PID 类型层 | [`bulb_gatt`](esp32/bulb_gatt) |
-| 25 | 烟感卫士 2 | `xiaomi.sensor_smoke.yg2` | `0x7ABA` | 广播 | ✅ status/电量双向<br>status 是 enum(1 正常/2 告警)，不是 bool；MAC 撞号会被米家按地址去重过滤 | [`smoke2_adv`](esp32/smoke2_adv) |
-| 26 | 小米水浸卫士2 | `xiaomi.flood.oh83w` | `0x6375` | 广播 | ✅ 未浸水/未淋水/电量三属性双向<br>新 eid 0x4806/0x487B/0x4C03 | [`flood2_adv`](esp32/flood2_adv) |
-| 27 | 闪极 100W 迷你充电器（蓝牙版） | `sharge.plug.sj01` | `0x1E1C` | spec 直连 | ✅ 开关 set→回推闭环<br>全库唯一 BLE 插座，控制走手机 GATT 不经网关 | [`outlet_adv`](esp32/outlet_adv) |
-| 28 | 米家声波电动牙刷 T501 | `soocare.toothbrush.1501` | `0x1FF3` | 广播 | ✅ 电量/充电/刷头三属性双向<br>仓库首个牙刷品类；手环走 MiWear 私有栈不可做 | [`toothbrush_adv`](esp32/toothbrush_adv) |
-| 29 | 米家伺服扫振电动牙刷 Pro | `xiaomi.toothbrush.24p` | `0x6800` | 广播 | ✅ 电量/充电/刷头三属性双向<br>旗舰款，UI 更丰富（本周刷牙/覆盖率/参数设置）；刷头范围 0~100 | [`brushpro_adv`](esp32/brushpro_adv) |
-| 30 | 小米汽车磁吸补光灯 | `careco.nlight.o654` | `0x6266` | spec 直连 | ✅ 开关/亮度/色温/模式/对时 set→回推全闭环<br>仓库首个可调光+调色温本地控制类；亮度/色温滑块拖动实时 SET，控制走手机 GATT 不经网关 | [`carlight_adv`](esp32/carlight_adv) |
+| 1 | 温湿度计 3 Pro | MJWSD07MMC | `0x9AB9` | 广播（按键唤醒） | ✅ 温/湿/CO₂ 三数同出，小爱可查 | [`t3pro_adv`](esp32/t3pro_adv) |
+| 2 | 一板三用补光灯（小米汽车磁吸补光灯） | `careco.nlight.o654` | `0x6266` | spec 直连 | ✅ 亮度→舵机 / 色温→板载灯 / 场景→电机与灯 / 电量→湿度，set→回推闭环 | [`actuator_adv`](esp32/actuator_adv) |
 
-**入门推荐**：蓝牙温湿度计 2 —— 标准认证、免网关、属性可验证，链路注释最全，最适合当模板改新型号。
+**入门推荐**：温湿度计 3 Pro —— 按键唤醒、三数同出，README 里协议与踩坑记录最全，最适合当模板改新型号。
 
-### 三种通道（决定「能不能绑、数据怎么走」）
+### 两种通道（决定「能不能绑、数据怎么走」）
 
 | 通道 | 建连接？ | 绑定 / 数据路径 | 对应设备 |
 |---|---|---|---|
-| **spec 连接型** | 是 | 标准认证（ECDH P-256 REGISTER + HKDF LOGIN）→ spec v2 通道收发 | 1 体脂秤 · 2 温湿度计 2 · 3 夜灯 2 · 4 驱蚊器 |
-| **广播型** | 否（只在绑定时连一下） | MiBeacon v5 加密广播 → 网关解密上云 | 8~23 全部传感器 / 灯 / 家电类 |
-| **事件型** | 可连（仅用于绑定） | 按键事件走加密广播，不进 GATT | 5 双键 · 6 单键 · 7 V5 八键 |
+| **广播型** | 否（只在绑定时连一下） | MiBeacon v5 加密广播 → 网关解密上云 | 温湿度计 3 Pro（`t3pro_adv`） |
+| **spec 连接型** | 是 | 标准认证（ECDH P-256 REGISTER + HKDF LOGIN）→ spec v2 通道收发 | 一板三用补光灯（`actuator_adv`） |
 
 ### 五个必踩的坑
 
 | 坑 | 现象 | 出处 |
 |---|---|---|
-| **MAC 必须派生** | 直接烧物理 MAC，米家去重后扫不到（像是「设备已被添加」） | 各 `esp32/*_adv` README |
-| **对象号别照抄同族** | 用错对象号＝能绑、能建自动化，但数据/按键静默丢弃。新式 spec 一律按公式算：`eid = 0x4000 \| (siid<<10) \| (piid-1000)` | [testing.md §23](docs/testing.md) · 门磁3 / 燃气 / 烟雾 / 压力 |
-| **载荷类型比对象号更隐蔽** | 电量发 95% 被网关整帧丢弃（该属性是枚举 0/1）；类型错时云端恒 null，不报错 | [testing.md](docs/testing.md) 汇总表 #26（门窗 3） |
-| **一帧一对象** | 多属性塞同一帧超 26B → `rc=-2`；三槽/四槽设备必须逐帧轮播 | 宠物饮水机 / 花花草草 README |
-| **栈大小 / GATT 缓存** | `scale_adv` 需 `HOST_TASK_STACK_SIZE=8192`；`nightl2_adv` 重烧后手机须关/开蓝牙，否则 `status 133` | 对应工程 README |
+| **MAC 必须派生** | 直接烧物理 MAC，米家去重后扫不到（像是「设备已被添加」） | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
+| **对象号按代际换** | 用错对象号＝能绑、数据恒为 `--`。3 mini 是 `0x4C01/0x4C02`，3 Pro 换成 `0x5C01/0x5C02` | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
+| **广播帧带 MAC 会超长** | 帧头+MIC+对象超 BLE 的 23B service data 上限，`ble_gap_adv_set_fields` 返回 `rc=4`，设备扫不到 | [`t3pro_adv` README](esp32/t3pro_adv/README.md) §8 |
+| **登录通道污染** | 登录帧与 spec 帧走混 0x0019/0x001A，F0 版本交换帧发错通道 → App 1s 断开 | [`actuator_adv` README](esp32/actuator_adv/README.md) §8 |
+| **NimBLE 栈要 8192** | F0 帧在 host 任务栈开 ~1.7KB，默认 4096B 直接 stack protection fault，表现为「连接失败」 | [`actuator_adv` README](esp32/actuator_adv/README.md) §8 |
 
 另：**验证时先关掉 App 设备页**——页面打开会占住 BLE 连接，网关收不到广播，会误判「设备不上报」。
-
-`multi_dev` 一个工程内置 **12 个档案**（串口 `dev` 查看、`dev N` 切换，切档自动擦身份重启），
-适合对比同一套骨架在不同 PID 下的差异；上表 29 台里除 15 号（走 `examples/`）外都有独立工程。
-
-> ⚠️ 两台带已知问题、**不要当「开箱即用」演示**：**夜灯 2**（详情页偶发超时 / 删设备重加前必须
-> 先 `factory` / 无「如果」触发条件）与 **驱蚊器智能版**。完整记录见
-> [docs/known-issues.md](docs/known-issues.md)、[docs/nightl2-ag2-handoff.md](docs/nightl2-ag2-handoff.md)。
 
 ## 已知边界（明确未适配）
 
@@ -256,7 +222,7 @@ void app_main(void) {
 | `miot_ag2` | 可靠传输 | `rx` / `send`（18B 分帧，512B 重组） |
 | `miot_crypto` | 加密抽象 | `set_ops`（hmac/ccm/ecdh 5 原语）+ rc4/mixA/mixB/hkdf/ccm 工具 |
 | `miot_beacon` | 广播帧 | `miot_beacon_frame_v5` + 对象编码（`miot_beacon_obj_*`），覆盖广播型传感器 |
-| `miot_profiles` | 设备档案 | 12 个档案的 init/report 函数（见[设备清单](#设备清单)） |
+| `miot_profiles` | 设备档案 | 设备档案的 init/report 函数（工程见[设备清单](#设备清单)） |
 
 ## 已验证的运行环境
 
