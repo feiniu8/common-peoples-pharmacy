@@ -16,11 +16,9 @@
 #if __has_include("mbedtls/private/ccm.h")
 #include "mbedtls/private/ccm.h"
 #include "mbedtls/private/ecp.h"
-#include "mbedtls/private/ecdh.h"
 #else
 #include "mbedtls/ccm.h"
 #include "mbedtls/ecp.h"
-#include "mbedtls/ecdh.h"
 #endif
 /* PSK 用的 ECDSA+SHA256 同理，4.x 也可能收进 private/，逐个探测 */
 #if __has_include("mbedtls/private/ecdsa.h")
@@ -120,7 +118,15 @@ static int esp_ecdh_shared(void *ctx, const uint8_t app_pubkey64[64], uint8_t se
 
     int rc = mbedtls_ecp_point_read_binary(&e->grp, &qapp, pt65, sizeof(pt65));
     if (rc == 0) rc = mbedtls_ecp_check_pubkey(&e->grp, &qapp);
-    if (rc == 0) rc = mbedtls_ecdh_compute_shared(&e->grp, &z, &qapp, &e->d, esp_rng, NULL);
+    if (rc == 0) {
+        /* mbedTLS 4.x 已移除 mbedtls_ecdh_compute_shared，改用 ECP 标量乘：
+         * 共享密钥即标量乘结果点 zpt 的 X 坐标。 */
+        mbedtls_ecp_point zpt;
+        mbedtls_ecp_point_init(&zpt);
+        rc = mbedtls_ecp_mul(&e->grp, &zpt, &e->d, &qapp, esp_rng, NULL);
+        if (rc == 0) rc = mbedtls_mpi_copy(&z, &zpt.MBEDTLS_PRIVATE(X));
+        mbedtls_ecp_point_free(&zpt);
+    }
     if (rc == 0) rc = mbedtls_mpi_write_binary(&z, secret, 32);
 
     mbedtls_mpi_free(&z);
